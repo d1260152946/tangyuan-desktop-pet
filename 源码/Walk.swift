@@ -72,7 +72,7 @@ extension Pet {
         tracking = Timer.scheduledTimer(withTimeInterval:displayDriver == nil ? 1/60 : 1/30,repeats:true) { [weak self] _ in
             guard let self = self, !self.hidden, !self.perched else { return }
             if #available(macOS 14.0, *), let link = self.displayDriver as? CADisplayLink, !link.isPaused { return }
-            if self.watch { self.track(self.readPointer()) }
+            self.track(self.readPointer())
         }
         windowTimer = Timer.scheduledTimer(withTimeInterval:0.2,repeats:true) { [weak self] _ in
             if self?.perched == true { self?.follow() }
@@ -87,12 +87,18 @@ extension Pet {
     func stopWalking() {
         driver(false)
         trail = nil
+        stroll = nil
+        if view.attention.nearby || view.attention.animating {
+            view.attention = Attention()
+            view.needsDisplay = true
+        }
         if view.pose.walking || view.pose == .look { view.show(.sit) }
     }
     func track(_ p:NSPoint, time:TimeInterval = CACurrentMediaTime(), now:Date = Date()) {
         let changed = p != lastPointer
-        guard watch, !hidden, !perched, deadline == nil, !view.dragged, !view.pressed,
+        guard !hidden, !perched, deadline == nil, !view.dragged, !view.pressed,
               time >= holdUntil, !sleeping || idleNap else { stopWalking(); return }
+        if !watch { accompany(p,time:time,now:now); return }
         if sleeping && idleNap && changed {
             sleeping = false
             idleNap = false

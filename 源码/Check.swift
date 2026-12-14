@@ -34,6 +34,64 @@ extension Pet {
             }
         }
         print("PASS 4 looks × 12 rendered poses, transparent corners, 3 sizes")
+        rest()
+        let startFrame = panel.frame
+        verify(companion && !watch && autoWalk)
+        let preview = NSImage(size:NSSize(width:5*132,height:4*146))
+        for n in styles.indices {
+            select(10+n)
+            let eye = view.eyeCenter
+            verify(view.distanceFromCat(eye) < 1 && view.distanceFromCat(.init(x:-90,y:eye.y)) > 80)
+            func target(_ dx:CGFloat, _ dy:CGFloat) -> CGPoint {
+                CGPoint(x:panel.frame.minX+eye.x+dx,y:panel.frame.minY+eye.y+dy)
+            }
+            for i in 0..<8 {
+                let a = CGFloat(i)*CGFloat.pi/4
+                let pointer = target(cos(a)*67,sin(a)*67)
+                for k in 0...48 { track(pointer,time:10+Double(i)+Double(k)/60) }
+                let state = view.attention
+                verify(state.nearby && state.eyes.x*cos(a)+state.eyes.y*sin(a)>0.6)
+                verify(abs(state.tilt) <= 13.01 && panel.frame == startFrame)
+            }
+            for (column,d) in [CGPoint.zero,CGPoint(x:-65,y:30),CGPoint(x:55,y:-38),CGPoint(x:0,y:74),CGPoint(x:0,y:0)].enumerated() {
+                view.attention = Attention()
+                for k in 0...(column == 4 ? 136 : 60) {
+                    track(target(d.x,d.y),time:20+Double(k)/60)
+                }
+                if column == 4 { verify(view.attention.blink > 0.96) }
+                if CommandLine.arguments.contains("--preview") {
+                    let bmp = view.bitmapImageRepForCachingDisplay(in:view.bounds)!
+                    view.cacheDisplay(in:view.bounds,to:bmp)
+                    preview.lockFocus()
+                    bmp.draw(in:NSRect(x:column*132,y:(3-n)*146,width:132,height:145))
+                    preview.unlockFocus()
+                }
+            }
+            for k in 0...75 { track(target(0,-340),time:24+Double(k)/60) }
+            verify(!view.attention.nearby && view.attention.tilt == 0 && view.attention.blink == 0)
+        }
+        if CommandLine.arguments.contains("--preview") {
+            let png = NSBitmapImageRep(data:preview.tiffRepresentation!)!.representation(using:.png,properties:[:])!
+            try! png.write(to:URL(fileURLWithPath:".build/preview.png"))
+        }
+        var gaze = Attention()
+        _ = gaze.update(point:.init(x:100,y:0),center:.zero,gap:81,time:0,reduced:false)
+        verify(!gaze.nearby)
+        _ = gaze.update(point:.init(x:100,y:0),center:.zero,gap:80,time:0.016,reduced:false)
+        verify(gaze.nearby && gaze.eyes.x > gaze.head.x)
+        print("PASS static panel, 4 rigs × 8 directions, blink and return, 80 pt threshold, eye lead")
+        var handPoint = CGPoint(x:startFrame.midX,y:startFrame.midY)
+        readPointer = { handPoint }
+        for kind in [NSEvent.EventType.leftMouseDown,.leftMouseDragged,.leftMouseUp] {
+            if kind == .leftMouseDragged { handPoint.x -= 50; handPoint.y += 22 }
+            let event = NSEvent.mouseEvent(with:kind,location:NSPoint(x:88,y:80),modifierFlags:[],timestamp:0,windowNumber:panel.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1)!
+            panel.sendEvent(event)
+        }
+        verify(panel.frame.origin == startFrame.offsetBy(dx:-50,dy:22).origin && !view.pressed && !view.dragged)
+        panel.setFrameOrigin(startFrame.origin)
+        readPointer = { NSEvent.mouseLocation }
+        holdUntil = 0
+        print("PASS AppKit mouse-down, drag, release")
         for taps in 1...2 {
             for eventType in [NSEvent.EventType.leftMouseDown,.leftMouseUp] {
                 let event = NSEvent.mouseEvent(with:eventType,location:NSPoint(x:88,y:80),modifierFlags:[],timestamp:0,windowNumber:panel.windowNumber,context:nil,eventNumber:1,clickCount:taps,pressure:1)!
@@ -42,7 +100,7 @@ extension Pet {
             verify(view.pose == (taps == 1 ? .paw : .play))
         }
         select(3); verify(view.pose == .nap)
-        select(3); verify(view.pose == .sit)
+        select(40); verify(view.pose == .sit)
         lastTouch = Date().addingTimeInterval(-91)
         tick(); verify(view.pose == .nap)
         select(5); verify(!panel.isVisible)
@@ -56,6 +114,37 @@ extension Pet {
         track(center,now:now); verify(!sleeping)
         let left = NSPoint(x:f.minX+30,y:f.midY), right = NSPoint(x:f.maxX-30,y:f.midY)
         let begin = panel.frame.origin
+        select(41)
+        nextStroll = 50
+        track(left,time:51)
+        verify(stroll == nil && !autoWalk)
+        select(41)
+        nextStroll = 51
+        track(left,time:52)
+        verify(stroll != nil)
+        let duration = stroll!.duration
+        track(left,time:52+duration)
+        verify(abs(panel.frame.minX-begin.x) > 70 && f.contains(panel.frame))
+        track(left,time:52+duration*2+0.1)
+        verify(panel.frame.origin == begin && stroll == nil && view.pose == .sit)
+        select(42); nextStroll = 60
+        track(center,time:61); verify(stroll == nil)
+        track(left,time:62); track(left,time:63)
+        verify(stroll != nil)
+        let paused = panel.frame
+        let hand = CGPoint(x:paused.midX,y:paused.midY)
+        track(hand,time:63.1); track(hand,time:64)
+        verify(panel.frame == paused && stroll == nil && view.pose == .sit)
+        lastTouch = Date().addingTimeInterval(-100)
+        tick(); verify(sleeping && idleNap)
+        nextStroll = 65
+        track(left,time:66); verify(!sleeping && stroll != nil)
+        select(42); verify(stroll == nil && !requestedStroll)
+        select(3); nextStroll = 68; track(left,time:69)
+        verify(sleeping && !idleNap && stroll == nil)
+        select(40)
+        print("PASS stroll opt-out, out and back, stop for pointer, manual walk")
+        select(32)
         var posesSeen = Set<Pose>()
         for frame in 0...180 {
             track(left,time:100+Double(frame)/60)
@@ -86,11 +175,11 @@ extension Pet {
             verify(travelled > 1150 && !path.moving && screen.contains(NSRect(origin:path.position,size:panelSize)))
         }
         print("PASS gait, approach, hover, hold, settle, reversal, cross-display 30/60/120 Hz paths")
-        select(32); verify(!watch && view.pose == .sit)
+        select(40); verify(!watch && view.pose == .sit)
         let frozen = panel.frame
         track(left); verify(panel.frame == frozen)
-        select(32); select(3); track(center); verify(sleeping && view.pose == .nap)
-        select(3)
+        select(3); track(center); verify(sleeping && view.pose == .nap)
+        select(40)
         pointerTime = now.addingTimeInterval(-3)
         nextRoll = now; select(33); roll(now:now); verify(view.pose == .sit)
         select(33); roll(now:now); verify(view.pose == .belly && nextRoll > now)
@@ -136,6 +225,7 @@ extension Pet {
             verify(self.deadline == nil && self.view.pose == .paw && self.view.message.contains("喝口水"))
             print("PASS 25-minute setting, cancel, shortened timer, wake-up reminder")
             self.rest()
+            select(32)
             var frames = Set<Int>()
             let start = CACurrentMediaTime()
             self.readPointer = {

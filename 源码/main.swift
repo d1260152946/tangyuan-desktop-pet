@@ -7,7 +7,10 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var style = 0, sizeID = 1
     var deadline:Date?
     var sleeping = false, hidden = false, idleNap = false
-    var perched = false, watch = true, autoRoll = true
+    var perched = false, watch = false, autoRoll = true
+    var stroll:Stroll?
+    var autoWalk = true, requestedStroll = false
+    var nextStroll = CACurrentMediaTime() + Double.random(in:40...72)
     var freeOrigin:NSPoint?
     var lastPointer = NSPoint.zero, pointerTime = Date.distantPast
     var nextRoll = Date().addingTimeInterval(.random(in:24...62))
@@ -25,7 +28,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !checking {
             style = max(0,min(styles.count-1,prefs.integer(forKey:"look")))
             sizeID = max(0,min(sizes.count-1,prefs.object(forKey:"size") as? Int ?? 1))
-            watch = prefs.object(forKey:"followPointer") as? Bool ?? true
+            autoWalk = prefs.object(forKey:"autoWalk") as? Bool ?? true
             autoRoll = prefs.object(forKey:"roll") as? Bool ?? true
             homeMinute = prefs.object(forKey:"homeMinute") as? Int ?? 1080
             lastFish = prefs.string(forKey:"fishDay") ?? ""
@@ -58,7 +61,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         status.menu = menu
         panel.orderFrontRegardless()
-        say(.fish,"带了小鱼，右键找我",seconds:4)
+        view.show(.sit)
         clock = Timer.scheduledTimer(withTimeInterval:1,repeats:true) { [weak self] _ in self?.tick() }
         if !checking {
             installTracker()
@@ -117,9 +120,10 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } else {
                 status.button?.title = String(format:" %02d:%02d",remaining/60,remaining%60)
             }
-        } else if !hidden && !perched && !sleeping && timeout == nil && Date().timeIntervalSince(lastTouch) > 90 {
+        } else if !hidden && !perched && !sleeping && !view.pressed && timeout == nil && stroll == nil && !requestedStroll && Date().timeIntervalSince(lastTouch) > 90 {
             sleeping = true
             idleNap = true
+            scheduleStroll()
             rest()
         }
         if !checking { homeTime(Date()); roll(now:Date()) }
@@ -162,10 +166,18 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item("击个掌",1,in:m)
         item("玩毛线球",2,in:m)
         item("翻个肚皮",30,in:m)
-        item(perched ? "回到原位" : "趴在前台窗口",31,in:m,checked:perched)
-        item("跟随鼠标",32,in:m,checked:watch && !perched)
+        m.addItem(.separator())
+        let modes = NSMenu()
+        item("原地陪伴",40,in:modes,checked:companion)
+        item("跟随鼠标",32,in:modes,checked:watch && !perched && (!sleeping || idleNap))
+        item("趴在前台窗口",31,in:modes,checked:perched)
+        item("安静睡觉",3,in:modes,checked:sleeping && !idleNap)
+        let current = modes.items.first { $0.state == .on }?.title ?? "原地陪伴"
+        m.addItem(withTitle:"行为模式 · " + current,action:nil,keyEquivalent:"").submenu = modes
+        item("自主散步",41,in:m,checked:autoWalk)
+        item(stroll != nil || requestedStroll ? "停止散步" : "现在走一圈",42,in:m)
         item("随机翻肚皮",33,in:m,checked:autoRoll)
-        if deadline == nil { item(sleeping ? "叫醒汤圆" : "睡个懒觉",3,in:m) }
+        if sleeping && deadline == nil { item("叫醒汤圆",43,in:m) }
         m.addItem(.separator())
         item(deadline == nil ? "陪我专注 25 分钟" : "结束本次专注",4,in:m)
         let time = homeMinute < 0 ? "已关闭" : String(format:"%02d:%02d",homeMinute/60,homeMinute%60)
@@ -186,15 +198,30 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if tag == 6 { NSApp.terminate(nil); return }
         if tag == 5 { setHidden(!hidden); return }
         lastTouch = Date()
-        setHidden(false)
+        if hidden { setHidden(false) }
         switch tag {
         case 30: say(.belly,seconds:4)
-        case 31: togglePerch()
-        case 32:
-            if perched { togglePerch(); watch = true } else { watch.toggle() }
-            if watch { sleeping = false; idleNap = false; rest(); lastPointer = NSPoint(x:-100000,y:-100000) }
-            if !checking { prefs.set(watch,forKey:"followPointer") }
-            if !watch { stopWalking(); remember() }
+        case 3,31,32,40,42,43:
+            let cancel = tag == 42 && (stroll != nil || requestedStroll)
+            let wasPerched = perched
+            if perched { togglePerch() }
+            scheduleStroll()
+            watch = tag == 32
+            sleeping = tag == 3
+            idleNap = false
+            rest()
+            if tag == 31 && !wasPerched { togglePerch() }
+            if tag == 42 && !cancel {
+                requestedStroll = true
+                nextStroll = CACurrentMediaTime()+0.35
+            }
+            if watch { lastPointer = NSPoint(x:-100000,y:-100000) }
+            else if !perched { remember() }
+        case 41:
+            autoWalk.toggle()
+            if !checking { prefs.set(autoWalk,forKey:"autoWalk") }
+            if stroll != nil { stopWalking() }
+            scheduleStroll()
         case 33:
             autoRoll.toggle()
             if !checking { prefs.set(autoRoll,forKey:"roll") }
@@ -202,7 +229,6 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case 35: editTime()
         case 36: setHomeTime(-1)
         case 1,2: touch(double:tag == 2)
-        case 3: sleeping.toggle(); idleNap = false; rest()
         case 4:
             if deadline == nil { focus(25*60) }
             else { deadline = nil; status.button?.title = ""; rest() }

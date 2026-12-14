@@ -16,6 +16,9 @@ func bounded(_ origin:NSPoint,size:NSSize,frame:NSRect) -> NSPoint {
 
 final class PetView: NSView {
     weak var pet: Pet!
+    var attention = Attention()
+    var spans = [Int:[(CGFloat,CGFloat,CGFloat)]]()
+    let heads = styles.indices.map { NSImage(contentsOf:Bundle.main.url(forResource:"\($0)-head",withExtension:"png")!)! }
     let art = styles.indices.map { n in
         Dictionary(uniqueKeysWithValues:Pose.allCases.map { pose in
             let url = Bundle.main.url(forResource:"\(n)-\(pose.rawValue)",withExtension:"png")!
@@ -33,13 +36,14 @@ final class PetView: NSView {
     override func mouseDown(with event:NSEvent) {
         if event.modifierFlags.contains(.control) { rightMouseDown(with:event); return }
         pressed = true
+        pet.scheduleStroll()
         pet.stopWalking()
-        anchor = NSEvent.mouseLocation
+        anchor = pet.readPointer()
         home = window!.frame.origin
         dragged = false
     }
     override func mouseDragged(with event:NSEvent) {
-        let now = NSEvent.mouseLocation
+        let now = pet.readPointer()
         let dx = now.x-anchor.x, dy = now.y-anchor.y
         guard dragged || hypot(dx,dy) > 3 else { return }
         if pet.perched { pet.perched = false; pet.freeOrigin = nil; pet.rest() }
@@ -49,11 +53,13 @@ final class PetView: NSView {
         window?.setFrameOrigin(bounded(o,size:bounds.size,frame:screen.visibleFrame))
     }
     override func mouseUp(with event:NSEvent) {
+        guard pressed else { return }
         pressed = false
-        guard !event.modifierFlags.contains(.control) else { return }
+        pet.scheduleStroll()
         if dragged { dragged = false; pet.holdUntil = CACurrentMediaTime()+2; pet.remember() } else { pet.touch(double:event.clickCount >= 2) }
     }
     override func rightMouseDown(with event:NSEvent) {
+        pet.scheduleStroll()
         pet.stopWalking()
         pet.makeMenu().popUp(positioning:nil,at:convert(event.locationInWindow,from:nil),in:self)
     }
@@ -121,7 +127,9 @@ final class PetView: NSView {
         let rect = NSRect(x:bounds.midX-anchorWidth/2+direction*chase*side*0.07,
                           y:3+leap+chase*side*0.05,width:w,height:h)
         NSGraphicsContext.current?.imageInterpolation = pet.style == 2 ? .none : .high
-        if (pose == .look && lookRight) || (pose.walking && !lookRight) {
+        if pose == .sit {
+            drawSitter(attention)
+        } else if (pose == .look && lookRight) || (pose.walking && !lookRight) {
             NSGraphicsContext.saveGraphicsState()
             let flip = NSAffineTransform()
             flip.translateX(by:bounds.width,yBy:0)

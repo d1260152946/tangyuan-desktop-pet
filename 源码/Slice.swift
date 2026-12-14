@@ -2,6 +2,7 @@ import AppKit
 
 let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
 let res = root.appendingPathComponent("汤圆桌宠.app/Contents/Resources")
+let heads = CommandLine.arguments.contains("--heads")
 let names = ["手绘", "羊毛毡", "像素", "糯米团"]
 let extra = CommandLine.arguments.contains("--extra")
 let walk = CommandLine.arguments.contains("--walk")
@@ -11,7 +12,7 @@ func writePNG(_ cg: CGImage, _ path: URL) throws {
     try bitmap.representation(using: .png, properties: [:])!.write(to: path)
 }
 for style in CommandLine.arguments.dropFirst().compactMap({Int($0)}) {
-    let url = root.appendingPathComponent("原画/\(names[style])\(walk ? "-走路" : extra ? "-新动作" : "").png")
+    let url = root.appendingPathComponent(heads ? "原画/注视头部.png" : "原画/\(names[style])\(walk ? "-走路" : extra ? "-新动作" : "").png")
     let source = CGImageSourceCreateWithURL(url as CFURL, nil)!
     let cg = CGImageSourceCreateImageAtIndex(source, 0, nil)!
     let w = cg.width, h = cg.height
@@ -43,6 +44,10 @@ for style in CommandLine.arguments.dropFirst().compactMap({Int($0)}) {
     for (i,rect) in boxes.enumerated() {
         let crop = rect.insetBy(dx: -6, dy: -6).intersection(CGRect(x:0,y:0,width:w,height:h))
         let sprite = cg.cropping(to: crop)!
+        if heads {
+            try writePNG(sprite, res.appendingPathComponent("\(i)-head.png"))
+            continue
+        }
         try writePNG(sprite, res.appendingPathComponent("\(style)-\(poses[i]).png"))
         if !walk && !extra && style == 0 && i == 0 {
             let iconDir = root.appendingPathComponent("源码/Pet.iconset")

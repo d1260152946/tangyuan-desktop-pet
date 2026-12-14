@@ -60,7 +60,8 @@ extension Pet {
     }
     func roll(now:Date) {
         guard autoRoll, !perched, !hidden, !sleeping, deadline == nil, timeout == nil,
-              !view.dragged, !view.pressed, trail?.moving != true, now.timeIntervalSince(pointerTime) > 1.5, now >= nextRoll else { return }
+              !view.dragged, !view.pressed, trail?.moving != true, stroll == nil, !requestedStroll, !view.attention.nearby,
+              now.timeIntervalSince(pointerTime) > 1.5, now >= nextRoll else { return }
         nextRoll = now.addingTimeInterval(.random(in:75...135))
         say(.belly,seconds:4)
         automaticBelly = true
