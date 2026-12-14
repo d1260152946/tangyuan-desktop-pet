@@ -1,0 +1,6 @@
+.DS_Store
+.build/
+*.app/
+*.iconset/
+本地备份/
+*.log
