@@ -9,6 +9,8 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var sleeping = false, hidden = false, idleNap = false
     var perched = false, watch = false, autoRoll = true
     var stroll:Stroll?
+    var peek:PeekVisit?
+    var nextPeek = CACurrentMediaTime() + Double.random(in:32...55)
     var autoWalk = true, requestedStroll = false
     var nextStroll = CACurrentMediaTime() + Double.random(in:40...72)
     var freeOrigin:NSPoint?
@@ -69,6 +71,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if checking { DispatchQueue.main.async { self.check() } }
     }
     func applicationDidChangeScreenParameters(_ notification: Notification) {
+        endPeek()
         guard let window = panel, let screen = window.screen ?? NSScreen.main else { return }
         stopWalking()
         window.setFrameOrigin(bounded(window.frame.origin,size:panelSize,frame:screen.visibleFrame))
@@ -79,11 +82,12 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     func remember() {
         guard !checking else { return }
-        prefs.set(NSStringFromPoint(freeOrigin ?? panel.frame.origin),forKey:"origin")
+        prefs.set(NSStringFromPoint(freeOrigin ?? peek?.home.origin ?? panel.frame.origin),forKey:"origin")
         prefs.set(style,forKey:"look")
         prefs.set(sizeID,forKey:"size")
     }
     func say(_ pose:Pose,_ text:String = "",seconds:Double) {
+        endPeek()
         timeout?.invalidate()
         stopWalking()
         automaticBelly = false
@@ -91,6 +95,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         timeout = Timer.scheduledTimer(withTimeInterval:seconds,repeats:false) { [weak self] _ in self?.rest() }
     }
     func rest() {
+        endPeek()
         timeout?.invalidate()
         timeout = nil
         automaticBelly = false
@@ -120,7 +125,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } else {
                 status.button?.title = String(format:" %02d:%02d",remaining/60,remaining%60)
             }
-        } else if !hidden && !perched && !sleeping && !view.pressed && timeout == nil && stroll == nil && !requestedStroll && Date().timeIntervalSince(lastTouch) > 90 {
+        } else if !hidden && !perched && !sleeping && !view.pressed && peek == nil && timeout == nil && stroll == nil && !requestedStroll && Date().timeIntervalSince(lastTouch) > 90 {
             sleeping = true
             idleNap = true
             scheduleStroll()
@@ -129,6 +134,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !checking { homeTime(Date()); roll(now:Date()) }
     }
     func setHidden(_ value:Bool) {
+        endPeek()
         stopWalking()
         hidden = value
         if value { panel.orderOut(nil) } else { panel.orderFrontRegardless() }
@@ -150,7 +156,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         populate(m)
         return m
     }
-    func populate(_ m:NSMenu) {
+    private func populate(_ m:NSMenu) {
         func item(_ label:String,_ tag:Int, in menu:NSMenu, checked:Bool = false) {
             let i = menu.addItem(withTitle:label,action:#selector(act(_:)),keyEquivalent:"")
             i.target = self
@@ -197,6 +203,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let tag = sender.tag
         if tag == 6 { NSApp.terminate(nil); return }
         if tag == 5 { setHidden(!hidden); return }
+        endPeek()
         lastTouch = Date()
         if hidden { setHidden(false) }
         switch tag {

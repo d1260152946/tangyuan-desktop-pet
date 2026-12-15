@@ -76,6 +76,7 @@ extension Pet {
         }
         windowTimer = Timer.scheduledTimer(withTimeInterval:0.2,repeats:true) { [weak self] _ in
             if self?.perched == true { self?.follow() }
+            else { self?.validatePeekTarget() }
         }
     }
     @objc func frameTick() { track(readPointer()) }
@@ -95,10 +96,15 @@ extension Pet {
         if view.pose.walking || view.pose == .look { view.show(.sit) }
     }
     func track(_ p:NSPoint, time:TimeInterval = CACurrentMediaTime(), now:Date = Date()) {
+        if peek != nil { advancePeek(p,time:time); return }
         let changed = p != lastPointer
         guard !hidden, !perched, deadline == nil, !view.dragged, !view.pressed,
               time >= holdUntil, !sleeping || idleNap else { stopWalking(); return }
-        if !watch { accompany(p,time:time,now:now); return }
+        if !watch {
+            accompany(p,time:time,now:now)
+            if !view.attention.nearby { tryPeek(p,time:time) }
+            return
+        }
         if sleeping && idleNap && changed {
             sleeping = false
             idleNap = false

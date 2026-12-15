@@ -109,6 +109,100 @@ extension Pet {
         let corner = bounded(NSPoint(x:f.maxX+10,y:f.minY-50),size:panelSize,frame:f)
         verify(abs(corner.x + panelSize.width - f.maxX) < 0.1 && corner.y == f.minY)
         print("PASS click, double click, sleep, wake, idle, hide, show, edge clamp")
+        let contextItems = makeMenu().items.filter { !$0.isSeparatorItem }
+        verify(contextItems.map(\.title) == [
+            "汤圆桌宠  ·  " + styles[style], "击个掌", "玩毛线球", "翻个肚皮",
+            "行为模式 · 原地陪伴", "自主散步", "现在走一圈", "随机翻肚皮", "叫醒汤圆",
+            "陪我专注 25 分钟", "下班叼鱼 · 18:00", "换个模样", "调整大小", "暂时隐藏", "退出汤圆桌宠"
+        ])
+        if let pawMenu = status.menu {
+            menuNeedsUpdate(pawMenu)
+            verify(pawMenu.items.map(\.title) == makeMenu().items.map(\.title))
+            verify(pawMenu.item(withTag:44) == nil && makeMenu().item(withTag:44) == nil)
+        } else { verify(false) }
+        print("PASS original menu order and no manual peek entry in either menu")
+        let peekScreen = NSRect(x:0,y:0,width:1100,height:850)
+        let peekRect = NSRect(x:100,y:100,width:650,height:430)
+        guard let layout = PeekLayout(window:peekRect,screen:peekScreen,panel:panelSize,side:sizes[sizeID]) else {
+            print("FAIL expected peeking space"); exit(1)
+        }
+        verify(layout.frame.contains(layout.anchor) && layout.edgeY == peekRect.maxY)
+        verify(PeekLayout(window:peekScreen,screen:peekScreen,panel:panelSize,side:sizes[sizeID]) == nil)
+        var bit = PeekGame(layout:layout,started:1000)
+        func step(_ at:Double,_ distance:CGFloat) { bit.advance(distance:distance,time:at) }
+        let far:CGFloat = 160, near:CGFloat = 20
+        step(1000.2,far); verify(bit.pose == .ears)
+        step(1000.7,far); verify(bit.pose == .face)
+        step(1000.8,near); verify(bit.pose == .ears && bit.caught == 1)
+        step(1001,near); verify(bit.caught == 1)
+        step(1001.2,80); verify(bit.pose == .ears)
+        step(1001.9,far); step(1002.4,far); verify(bit.pose == .face)
+        step(1002.5,near); verify(bit.caught == 2 && bit.pose == .ears)
+        step(1003.5,far); step(1004,far); verify(bit.pose == .face)
+        step(1004.1,near); verify(bit.caught == 3 && bit.pose == .belly)
+        step(1006.2,near); verify(bit.pose == .finished)
+        var ignored = PeekGame(layout:layout,started:0)
+        ignored.advance(distance:far,time:16); verify(ignored.pose == .finished)
+        print("PASS window-edge peek, hysteresis, three catches, belly and timeout")
+        let originalPeekFrame = panel.frame
+        let screen = panel.screen!.visibleFrame
+        let mockWindow = NSRect(x:screen.minX+20,y:screen.minY+30,width:420,height:210)
+        let mockLayout = PeekLayout(window:mockWindow,screen:screen,panel:panelSize,side:sizes[sizeID])!
+        let distantPointer = CGPoint(x:mockLayout.anchor.x-180,y:mockLayout.anchor.y)
+        func peekFrame() -> NSBitmapImageRep {
+            panel.display()
+            let image = view.bitmapImageRepForCachingDisplay(in:view.bounds)!
+            view.cacheDisplay(in:view.bounds,to:image)
+            return image
+        }
+        func silhouette(_ image:NSBitmapImageRep) -> [Bool] {
+            var mask = [Bool]()
+            for x in stride(from:0,to:image.pixelsWide,by:3) {
+                for y in stride(from:0,to:image.pixelsHigh,by:3) {
+                    mask.append(image.colorAt(x:x,y:y)!.alphaComponent > 0.5)
+                }
+            }
+            return mask
+        }
+        func ink(_ image:NSBitmapImageRep) -> Int { silhouette(image).filter { $0 }.count }
+        verify(sleeping && !beginPeek(window:mockWindow,screen:screen,owner:0,pointer:distantPointer,time:499))
+        select(40)
+        select(41)
+        verify(!beginPeek(window:mockWindow,screen:screen,owner:0,pointer:distantPointer,time:499))
+        select(41)
+        verify(!beginPeek(window:mockWindow,screen:screen,owner:0,pointer:mockLayout.anchor,time:499))
+        print("PASS automatic peek skips sleep, disabled stroll, nearby pointer and no window headroom")
+        for styleID in styles.indices {
+            select(styleID+10)
+            verify(beginPeek(window:mockWindow,screen:screen,owner:0,pointer:distantPointer,time:500))
+            verify(panel.ignoresMouseEvents && !panel.canBecomeKey && panel.frame != originalPeekFrame)
+            let little = ink(peekFrame())
+            let spot = peek!.game.layout.anchor, away = CGPoint(x:spot.x-180,y:spot.y)
+            track(away,time:500.1); track(away,time:500.6)
+            verify(peek?.game.pose == .face && little > 0 && ink(peekFrame()) > little)
+            track(spot,time:501); track(away,time:501.1); track(away,time:501.6)
+            track(spot,time:502); track(away,time:502.1); track(away,time:502.6)
+            track(spot,time:503); verify(peek?.game.pose == .belly)
+            let motionTimes = [503.07,503.31,503.53,503.84,504.2]
+            let flips = motionTimes.map { time in
+                track(spot,time:time)
+                verify(peek?.game.pose == .belly)
+                return peekFrame()
+            }
+            verify(ink(flips.last!) > little)
+            if !view.reduced {
+                let shapes = flips.map(silhouette)
+                let deltas = zip(shapes,shapes.dropFirst()).map { pair in
+                    zip(pair.0,pair.1).filter { $0.0 != $0.1 }.count
+                }
+                verify(deltas.filter { $0 >= 16 }.count >= 3)
+            }
+            track(spot,time:505); verify(peek == nil && panel.frame == originalPeekFrame && !panel.ignoresMouseEvents)
+        }
+        verify(beginPeek(window:mockWindow,screen:screen,owner:0,pointer:distantPointer,time:510))
+        select(5); verify(peek == nil && panel.frame == originalPeekFrame && !panel.isVisible && !panel.ignoresMouseEvents)
+        select(5)
+        print("PASS AppKit peek animates four styles, clicks pass through, restores origin and hide cancels")
         let now = Date()
         let center = NSPoint(x:panel.frame.midX,y:panel.frame.midY)
         track(center,now:now); verify(!sleeping)

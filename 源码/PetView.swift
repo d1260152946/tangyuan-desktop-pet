@@ -114,6 +114,7 @@ final class PetView: NSView {
     override func draw(_ dirtyRect:NSRect) {
         NSColor.clear.setFill()
         dirtyRect.fill(using:.copy)
+        if let game = pet.peek?.game { drawPeek(game); return }
         let side = sizes[pet.sizeID]
         let image = art[pet.style][pose]!
         let strideWidth = pose.walking ? Pose.steps.map { art[pet.style][$0]!.size.width }.max()! : 0
