@@ -76,7 +76,7 @@ extension Pet {
     @discardableResult
     func beginPeek(window:NSRect, screen:NSRect, owner:pid_t, pointer:NSPoint,
                    time:TimeInterval) -> Bool {
-        guard peek == nil, canPeek, let layout = PeekLayout(window:window,screen:screen,panel:panelSize,side:sizes[sizeID]),
+        guard peek == nil, yarn == nil, canPeek, let layout = PeekLayout(window:window,screen:screen,panel:panelSize,side:sizes[sizeID]),
               hypot(pointer.x-layout.anchor.x,pointer.y-layout.anchor.y) >= 105 else { return false }
         stopWalking()
         peek = PeekVisit(game:PeekGame(layout:layout,started:time),home:panel.frame,owner:owner,
@@ -90,11 +90,8 @@ extension Pet {
     func tryPeek(_ pointer:NSPoint, time:TimeInterval) {
         guard !checking, canPeek, time >= nextPeek, !view.attention.nearby else { return }
         nextPeek = time + 12
-        guard let screen = panel.screen?.visibleFrame,
-              let foreground = NSWorkspace.shared.frontmostApplication,
-              foreground.processIdentifier != ProcessInfo.processInfo.processIdentifier,
-              let window = frontRect(pid:foreground.processIdentifier) else { return }
-        beginPeek(window:window,screen:screen,owner:foreground.processIdentifier,pointer:pointer,time:time)
+        guard let target = foregroundEdgeTarget() else { return }
+        beginPeek(window:target.window,screen:target.screen,owner:target.owner,pointer:pointer,time:time)
     }
 
     func advancePeek(_ pointer:NSPoint, time:TimeInterval) {
@@ -120,7 +117,9 @@ extension Pet {
         peek = nil
         panel.setFrame(visit.home,display:true)
         panel.ignoresMouseEvents = visit.ignoredMouse
-        nextPeek = CACurrentMediaTime() + Double.random(in:150...230)
+        let now = CACurrentMediaTime()
+        nextPeek = now+Double.random(in:150...230)
+        nextYarn = max(nextYarn,now+35)
         view.needsDisplay = true
     }
 }

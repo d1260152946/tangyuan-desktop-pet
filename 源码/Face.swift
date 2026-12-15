@@ -63,7 +63,23 @@ extension PetView {
         return sqrt(squared)
     }
 
-    func drawSitter(_ state:Attention) {
+    func headTransform(_ state:Attention) -> NSAffineTransform {
+        let style = pet.style, rig = FaceRig.rigs[style]
+        let head = heads[style], rect = sitterRect
+        let k = rect.width/art[style][.sit]!.size.width
+        let scale = k * rig.width / head.size.width
+        let pos = NSAffineTransform()
+        let shift:CGFloat = reduced ? 0.3 : 1
+        let neck = head.size.height*0.35
+        pos.translateX(by:rect.minX+k*rig.cx+state.head.x*k*9*shift,
+                       yBy:rect.maxY-k*rig.top-(head.size.height-neck)*scale+state.head.y*k*17*shift)
+        pos.rotate(byDegrees:state.tilt)
+        pos.scale(by:scale)
+        pos.translateX(by:-head.size.width/2,yBy:-neck)
+        return pos
+    }
+
+    func drawSitter(_ state:Attention,tailLift:CGFloat = 0) {
         let style = pet.style, rig = FaceRig.rigs[style]
         let body = art[style][.sit]!, head = heads[style]
         let rect = sitterRect, k = rect.width/body.size.width
@@ -75,19 +91,11 @@ extension PetView {
             base.append(NSBezierPath(ovalIn:CGRect(x:rect.minX+87*k,y:rect.maxY-492*k,width:474*k,height:316*k)))
         }
         base.addClip()
-        body.draw(in:rect)
+        if tailLift == 0 { body.draw(in:rect) }
+        else { drawFlickingBody(body,in:rect,lift:tailLift) }
         NSGraphicsContext.restoreGraphicsState()
         NSGraphicsContext.saveGraphicsState()
-        let scale = k * rig.width / head.size.width
-        let pos = NSAffineTransform()
-        let shift:CGFloat = reduced ? 0.3 : 1
-        let neck = head.size.height*0.35
-        pos.translateX(by:rect.minX+k*rig.cx+state.head.x*k*9*shift,
-                       yBy:rect.maxY-k*rig.top-(head.size.height-neck)*scale+state.head.y*k*17*shift)
-        pos.rotate(byDegrees:state.tilt)
-        pos.scale(by:scale)
-        pos.translateX(by:-head.size.width/2,yBy:-neck)
-        pos.concat()
+        headTransform(state).concat()
         head.draw(in:CGRect(origin:.zero,size:head.size))
         let rot = -state.tilt * .pi/180
         let x = state.eyes.x*cos(rot)-state.eyes.y*sin(rot)

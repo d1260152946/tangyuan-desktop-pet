@@ -16,6 +16,30 @@ func frontRect(pid:pid_t) -> NSRect? {
     return nil
 }
 
+// Use the display with the largest visible portion of the foreground window,
+// not the display the pet will return to after the scene.
+func edgeSceneScreen(for window:NSRect,visibleFrames:[NSRect]) -> NSRect? {
+    var best:NSRect?
+    var largest:CGFloat = 0
+    for frame in visibleFrames {
+        let overlap = window.intersection(frame)
+        let area = overlap.isNull ? 0 : overlap.width * overlap.height
+        if area > largest {
+            best = frame
+            largest = area
+        }
+    }
+    return best
+}
+
+func foregroundEdgeTarget() -> (window:NSRect,screen:NSRect,owner:pid_t)? {
+    guard let owner = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+          owner != ProcessInfo.processInfo.processIdentifier,
+          let window = frontRect(pid:owner),
+          let screen = edgeSceneScreen(for:window,visibleFrames:NSScreen.screens.map(\.visibleFrame)) else { return nil }
+    return (window,screen,owner)
+}
+
 func dueDay(_ now:Date, minutes:Int, last:String, calendar:Calendar = .current) -> String? {
     let parts = calendar.dateComponents([.year,.month,.day,.weekday,.hour,.minute], from:now)
     let day = "\(parts.year!)-\(parts.month!)-\(parts.day!)"
@@ -59,7 +83,7 @@ extension Pet {
         rest()
     }
     func roll(now:Date) {
-        guard autoRoll, peek == nil, !perched, !hidden, !sleeping, deadline == nil, timeout == nil,
+        guard autoRoll, peek == nil, yarn == nil, !perched, !hidden, !sleeping, deadline == nil, timeout == nil,
               !view.dragged, !view.pressed, trail?.moving != true, stroll == nil, !requestedStroll, !view.attention.nearby,
               now.timeIntervalSince(pointerTime) > 1.5, now >= nextRoll else { return }
         nextRoll = now.addingTimeInterval(.random(in:75...135))

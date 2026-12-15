@@ -99,6 +99,7 @@ extension Pet {
             }
             verify(view.pose == (taps == 1 ? .paw : .play))
         }
+        checkTouchGestures(verify)
         select(3); verify(view.pose == .nap)
         select(40); verify(view.pose == .sit)
         lastTouch = Date().addingTimeInterval(-91)
@@ -121,6 +122,21 @@ extension Pet {
             verify(pawMenu.item(withTag:44) == nil && makeMenu().item(withTag:44) == nil)
         } else { verify(false) }
         print("PASS original menu order and no manual peek entry in either menu")
+        // A window on the MacBook screen is eligible even when the pet lives above it.
+        let builtIn = NSRect(x:0,y:63,width:1512,height:886)
+        let external = NSRect(x:-509,y:982,width:2560,height:1440)
+        let foregroundWindow = NSRect(x:168,y:64,width:1019,height:820)
+        verify(PeekLayout(window:foregroundWindow,screen:external,panel:panelSize,side:104) == nil)
+        verify(YarnLayout(window:foregroundWindow,screen:external,side:104) == nil)
+        let sceneScreen = edgeSceneScreen(for:foregroundWindow,visibleFrames:[external,builtIn])
+        verify(sceneScreen == builtIn)
+        if let sceneScreen {
+            verify(PeekLayout(window:foregroundWindow,screen:sceneScreen,panel:panelSize,side:104) != nil)
+            verify(YarnLayout(window:foregroundWindow,screen:sceneScreen,side:104) != nil)
+        }
+        verify(edgeSceneScreen(for:NSRect(x:100,y:870,width:500,height:300),visibleFrames:[builtIn,external]) == external)
+        verify(edgeSceneScreen(for:NSRect(x:3000,y:0,width:500,height:300),visibleFrames:[builtIn,external]) == nil)
+        print("PASS both automatic window-edge scenes select the foreground window display")
         let peekScreen = NSRect(x:0,y:0,width:1100,height:850)
         let peekRect = NSRect(x:100,y:100,width:650,height:430)
         guard let layout = PeekLayout(window:peekRect,screen:peekScreen,panel:panelSize,side:sizes[sizeID]) else {
@@ -203,6 +219,61 @@ extension Pet {
         select(5); verify(peek == nil && panel.frame == originalPeekFrame && !panel.isVisible && !panel.ignoresMouseEvents)
         select(5)
         print("PASS AppKit peek animates four styles, clicks pass through, restores origin and hide cancels")
+        let toyScreen = NSRect(x:0,y:0,width:1000,height:760)
+        let toyWindow = NSRect(x:160,y:120,width:620,height:330)
+        guard let toy = YarnLayout(window:toyWindow,screen:toyScreen,side:152) else { verify(false); return }
+        verify(toyScreen.contains(toy.frame) && YarnLayout(window:toyScreen,screen:toyScreen,side:152) == nil)
+        var solo = YarnGame(layout:toy,started:0)
+        var played = YarnGame(layout:toy,started:0)
+        let blank = CGPoint(x:-500,y:-500)
+        for i in 1...210 {
+            let t = Double(i)/100
+            solo.advance(pointer:blank,time:t)
+            played.advance(pointer:blank,time:t)
+        }
+        verify(solo.phase == .rolling && solo.ball.y == toy.floor && solo.ball.x != toy.shelf.x)
+        let toyTarget = played.ball
+        played.advance(pointer:CGPoint(x:toyTarget.x+toy.direction*30,y:toyTarget.y),time:2.11)
+        played.advance(pointer:CGPoint(x:toyTarget.x-toy.direction*10,y:toyTarget.y),time:2.12)
+        for i in 213...400 { played.advance(pointer:blank,time:Double(i)/100) }
+        verify(played.returns == 1 && played.phase != .retrieve)
+        for i in 211...639 { solo.advance(pointer:blank,time:Double(i)/100) }
+        verify(solo.phase == .retrieve && solo.cat.y < toy.lip)
+        for i in 640...800 { solo.advance(pointer:blank,time:Double(i)/100) }
+        verify(solo.phase == .finished)
+        print("PASS yarn ball falls, pointer sends it back, idle cat jumps down and picks it up")
+        let toyHome = panel.frame
+        let toyMock = NSRect(x:screen.minX+80,y:screen.minY+75,width:470,height:220)
+        let realBlank = CGPoint(x:screen.minX-400,y:screen.minY-400)
+        select(10)
+        verify(beginYarn(window:toyMock,screen:screen,owner:0,pointer:realBlank,time:700))
+        verify(panel.ignoresMouseEvents && !panel.canBecomeKey && panel.frame != toyHome)
+        var yarnFrames = [NSBitmapImageRep]()
+        let capture = CommandLine.arguments.contains("--yarn-frames")
+        for i in 1...780 {
+            track(realBlank,time:700+Double(i)/100)
+            if [39,92,143,211,648,691].contains(i) {
+                let rendered = peekFrame()
+                verify(ink(rendered) > 120)
+                if capture { yarnFrames.append(rendered) }
+            }
+        }
+        verify(yarn == nil && panel.frame == toyHome && !panel.ignoresMouseEvents)
+        if let first = yarnFrames.first {
+            let w = first.size.width, h = first.size.height
+            let strip = NSImage(size:NSSize(width:w*3,height:h*2))
+            strip.lockFocus()
+            for (i,frame) in yarnFrames.enumerated() { frame.draw(in:NSRect(x:CGFloat(i%3)*w,y:CGFloat(1-i/3)*h,width:w,height:h)) }
+            strip.unlockFocus()
+            if let tiff = strip.tiffRepresentation, let png = NSBitmapImageRep(data:tiff)?.representation(using:.png,properties:[:]) {
+                try! png.write(to:URL(fileURLWithPath:".build/yarn-frames.png"))
+            }
+        }
+        verify(beginYarn(window:toyMock,screen:screen,owner:0,pointer:realBlank,time:800))
+        select(5); verify(yarn == nil && panel.frame == toyHome && !panel.isVisible && !panel.ignoresMouseEvents)
+        select(5)
+        select(13)
+        print("PASS AppKit yarn stage renders without taking clicks and clears on hide or completion")
         let now = Date()
         let center = NSPoint(x:panel.frame.midX,y:panel.frame.midY)
         track(center,now:now); verify(!sleeping)
@@ -335,5 +406,94 @@ extension Pet {
                 select(6)
             }
         }
+    }
+
+    private func checkTouchGestures(_ report:(Bool,Int)->Void) {
+        func verify(_ ok:Bool, line:Int = #line) { report(ok,line) }
+        let original = panel.frame, oldPointer = readPointer, oldHold = holdUntil
+        let oldStyle = style, oldSize = sizeID
+        var pointer = NSPoint.zero
+        readPointer = { pointer }
+        defer {
+            view.cancelTouch()
+            readPointer = oldPointer
+            style = oldStyle
+            sizeID = oldSize
+            panel.setFrame(original,display:true)
+            holdUntil = oldHold
+            rest()
+        }
+        func send(_ type:NSEvent.EventType,_ p:NSPoint,count:Int = 1) {
+            pointer = panel.convertPoint(toScreen:p)
+            let event = NSEvent.mouseEvent(with:type,location:p,modifierFlags:[],
+                timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:panel.windowNumber,
+                context:nil,eventNumber:1,clickCount:count,pressure:1)!
+            panel.sendEvent(event)
+        }
+        // Compare just the relevant patch, not a moving head or a speech bubble above the tail.
+        func sample(_ patch:NSRect,elapsed:TimeInterval) -> [CGFloat] {
+            view.reactionStart = CACurrentMediaTime()-elapsed
+            view.needsDisplay = true
+            let bitmap = view.bitmapImageRepForCachingDisplay(in:view.bounds)!
+            view.cacheDisplay(in:view.bounds,to:bitmap)
+            let sx = CGFloat(bitmap.pixelsWide)/view.bounds.width
+            let sy = CGFloat(bitmap.pixelsHigh)/view.bounds.height
+            var values = [CGFloat]()
+            for y in stride(from:Int(patch.minY),to:Int(patch.maxY),by:2) {
+                for x in stride(from:Int(patch.minX),to:Int(patch.maxX),by:2) {
+                    let color = bitmap.colorAt(x:Int(CGFloat(x)*sx),y:bitmap.pixelsHigh-1-Int(CGFloat(y)*sy))!
+                    values.append(color.alphaComponent*(1+color.redComponent))
+                }
+            }
+            return values
+        }
+        func changed(_ patch:NSRect,_ t1:Double,_ t2:Double) -> Bool {
+            let a = sample(patch,elapsed:t1), b = sample(patch,elapsed:t2)
+            return zip(a,b).filter { abs($0.0-$0.1) > 0.05 }.count >= 6
+        }
+
+        rest()
+        for n in styles.indices {
+            style = n
+            for size in sizes.indices {
+                chooseSize(size)
+                let r = view.sitterRect
+                let tail = NSPoint(x:r.minX+0.12*r.width,y:r.minY+0.21*r.height)
+                verify(view.touchZone(at:view.eyeCenter) == .head && view.touchZone(at:tail) == .tail)
+                verify(view.touchZone(at:NSPoint(x:r.minX+0.65*r.width,y:r.minY+0.11*r.height)) == .body)
+            }
+            chooseSize(n % sizes.count)
+            let r = view.sitterRect, home = panel.frame
+            let head = NSPoint(x:view.eyeCenter.x,y:view.eyeCenter.y+0.08*r.height)
+            let tail = NSPoint(x:r.minX+0.12*r.width,y:r.minY+0.21*r.height)
+            send(.leftMouseDown,head)
+            if n == 0 { RunLoop.main.run(until:Date().addingTimeInterval(0.58)) }
+            else { view.beginPetting() }
+            verify(view.pressed && !view.dragged && view.reaction == .petting)
+            if !view.reduced {
+                verify(changed(NSRect(x:r.minX,y:r.midY,width:r.width,height:r.height/2),0.30,0.75))
+            }
+            send(.leftMouseUp,head)
+            verify(view.reaction == nil && !view.pressed && view.pose == .sit && panel.frame == home)
+            send(.leftMouseDown,tail); send(.leftMouseUp,tail)
+            verify(view.reaction == .flick && view.pose == .sit && panel.frame == home)
+            if !view.reduced {
+                verify(changed(NSRect(x:r.minX,y:r.minY,width:0.30*r.width,height:0.33*r.height),0.125,0.29))
+            }
+            send(.leftMouseDown,tail,count:2); send(.leftMouseUp,tail,count:2)
+            verify(view.reaction == nil && view.pose == .play)
+            rest()
+            send(.leftMouseDown,head); send(.leftMouseUp,head)
+            verify(view.reaction == nil && view.pose == .paw)
+            rest()
+            send(.leftMouseDown,head)
+            send(.leftMouseDragged,NSPoint(x:head.x-15,y:head.y+8))
+            verify(view.dragged && view.reaction == nil)
+            send(.leftMouseUp,head)
+            verify(panel.frame.origin == home.offsetBy(dx:-15,dy:8).origin && view.pose == .sit)
+            panel.setFrame(home,display:true)
+            holdUntil = 0
+        }
+        print("PASS AppKit head hold, tail flick, scoped motion, tap, double-click and drag arbitration")
     }
 }

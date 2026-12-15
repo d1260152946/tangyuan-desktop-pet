@@ -31,21 +31,39 @@ final class PetView: NSView {
     var anchor = NSPoint.zero, home = NSPoint.zero
     var pressed = false, dragged = false, lookRight = false
     var motion: Timer?
+    var pressZone = TouchZone.body
+    var holdTimer:Timer?, reactionTimer:Timer?
+    var reaction:TouchReaction?
+    var reactionStart:TimeInterval = 0
+    var rub:CGFloat = 0
     var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     override func acceptsFirstMouse(for event:NSEvent?) -> Bool { true }
     override func mouseDown(with event:NSEvent) {
         if event.modifierFlags.contains(.control) { rightMouseDown(with:event); return }
+        cancelTouch()
+        pressZone = event.clickCount == 1 ? touchZone(at:convert(event.locationInWindow,from:nil)) : .body
         pressed = true
         pet.scheduleStroll()
         pet.stopWalking()
         anchor = pet.readPointer()
         home = window!.frame.origin
         dragged = false
+        if pressZone == .head {
+            holdTimer = Timer.scheduledTimer(withTimeInterval:0.42,repeats:false) { [weak self] _ in self?.beginPetting() }
+        }
     }
     override func mouseDragged(with event:NSEvent) {
+        guard pressed else { return }
         let now = pet.readPointer()
         let dx = now.x-anchor.x, dy = now.y-anchor.y
-        guard dragged || hypot(dx,dy) > 3 else { return }
+        let distance = hypot(dx,dy)
+        if reaction == .petting && distance <= sizes[pet.sizeID]*0.30 {
+            rub = max(-1,min(1,dx/(sizes[pet.sizeID]*0.13)))
+            needsDisplay = true
+            return
+        }
+        guard dragged || distance > 3 else { return }
+        if !dragged { cancelTouch() }
         if pet.perched { pet.perched = false; pet.freeOrigin = nil; pet.rest() }
         dragged = true
         let screen = NSScreen.screens.first { $0.frame.contains(now) } ?? window?.screen ?? NSScreen.main!
@@ -56,14 +74,27 @@ final class PetView: NSView {
         guard pressed else { return }
         pressed = false
         pet.scheduleStroll()
-        if dragged { dragged = false; pet.holdUntil = CACurrentMediaTime()+2; pet.remember() } else { pet.touch(double:event.clickCount >= 2) }
+        let stroked = reaction == .petting
+        let poked = pressZone == .tail && pose == .sit && event.clickCount == 1
+        cancelTouch()
+        if dragged {
+            dragged = false
+            pet.holdUntil = CACurrentMediaTime()+2
+            pet.remember()
+        } else if stroked {
+            pet.lastTouch = Date()
+        } else if poked {
+            startReaction(.flick)
+        } else { pet.touch(double:event.clickCount >= 2) }
     }
     override func rightMouseDown(with event:NSEvent) {
+        cancelTouch()
         pet.scheduleStroll()
         pet.stopWalking()
         pet.makeMenu().popUp(positioning:nil,at:convert(event.locationInWindow,from:nil),in:self)
     }
     func show(_ next:Pose,_ text:String = "") {
+        if reaction != nil || holdTimer != nil { cancelTouch() }
         motion?.invalidate()
         pose = next
         message = text
@@ -114,6 +145,7 @@ final class PetView: NSView {
     override func draw(_ dirtyRect:NSRect) {
         NSColor.clear.setFill()
         dirtyRect.fill(using:.copy)
+        if let game = pet.yarn?.game { drawYarn(game); return }
         if let game = pet.peek?.game { drawPeek(game); return }
         let side = sizes[pet.sizeID]
         let image = art[pet.style][pose]!
@@ -129,7 +161,8 @@ final class PetView: NSView {
                           y:3+leap+chase*side*0.05,width:w,height:h)
         NSGraphicsContext.current?.imageInterpolation = pet.style == 2 ? .none : .high
         if pose == .sit {
-            drawSitter(attention)
+            if let reaction { drawReaction(reaction) }
+            else { drawSitter(attention) }
         } else if (pose == .look && lookRight) || (pose.walking && !lookRight) {
             NSGraphicsContext.saveGraphicsState()
             let flip = NSAffineTransform()

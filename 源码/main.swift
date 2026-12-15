@@ -10,6 +10,8 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var perched = false, watch = false, autoRoll = true
     var stroll:Stroll?
     var peek:PeekVisit?
+    var yarn:YarnVisit?
+    var nextYarn = CACurrentMediaTime() + Double.random(in:50...75)
     var nextPeek = CACurrentMediaTime() + Double.random(in:32...55)
     var autoWalk = true, requestedStroll = false
     var nextStroll = CACurrentMediaTime() + Double.random(in:40...72)
@@ -44,7 +46,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces,.ignoresCycle,.fullScreenAuxiliary]
         panel.contentView = view
-        view.toolTip = "单击击掌 · 双击扑球 · 拖动搬家 · 右键菜单"
+        view.toolTip = "长按头摸摸 · 点尾巴甩尾 · 单击击掌 · 双击扑球 · 拖动搬家 · 右键菜单"
         let f = NSScreen.main!.visibleFrame
         var origin = NSPoint(x:f.maxX-panelSize.width-26,y:f.minY+16)
         if !checking, let pos = prefs.string(forKey:"origin") {
@@ -72,6 +74,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         endPeek()
+        endYarn()
         guard let window = panel, let screen = window.screen ?? NSScreen.main else { return }
         stopWalking()
         window.setFrameOrigin(bounded(window.frame.origin,size:panelSize,frame:screen.visibleFrame))
@@ -82,12 +85,13 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     func remember() {
         guard !checking else { return }
-        prefs.set(NSStringFromPoint(freeOrigin ?? peek?.home.origin ?? panel.frame.origin),forKey:"origin")
+        prefs.set(NSStringFromPoint(freeOrigin ?? peek?.home.origin ?? yarn?.home.origin ?? panel.frame.origin),forKey:"origin")
         prefs.set(style,forKey:"look")
         prefs.set(sizeID,forKey:"size")
     }
     func say(_ pose:Pose,_ text:String = "",seconds:Double) {
         endPeek()
+        endYarn()
         timeout?.invalidate()
         stopWalking()
         automaticBelly = false
@@ -96,6 +100,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     func rest() {
         endPeek()
+        endYarn()
         timeout?.invalidate()
         timeout = nil
         automaticBelly = false
@@ -125,7 +130,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } else {
                 status.button?.title = String(format:" %02d:%02d",remaining/60,remaining%60)
             }
-        } else if !hidden && !perched && !sleeping && !view.pressed && peek == nil && timeout == nil && stroll == nil && !requestedStroll && Date().timeIntervalSince(lastTouch) > 90 {
+        } else if !hidden && !perched && !sleeping && !view.pressed && peek == nil && yarn == nil && timeout == nil && stroll == nil && !requestedStroll && Date().timeIntervalSince(lastTouch) > 90 {
             sleeping = true
             idleNap = true
             scheduleStroll()
@@ -134,7 +139,9 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !checking { homeTime(Date()); roll(now:Date()) }
     }
     func setHidden(_ value:Bool) {
+        if value { view.cancelTouch(); view.pressed = false; view.dragged = false }
         endPeek()
+        endYarn()
         stopWalking()
         hidden = value
         if value { panel.orderOut(nil) } else { panel.orderFrontRegardless() }
@@ -204,6 +211,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if tag == 6 { NSApp.terminate(nil); return }
         if tag == 5 { setHidden(!hidden); return }
         endPeek()
+        endYarn()
         lastTouch = Date()
         if hidden { setHidden(false) }
         switch tag {
